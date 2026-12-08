@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "data-quality-checker"
+version = "0.1.0"
+description = "Rule-based data quality checker: completeness, uniqueness, consistency, validity scoring with located issues and fix suggestions."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [{ name = "data-quality-checker contributors" }]
+keywords = ["data-quality", "validation", "csv", "data-cleaning"]
+dependencies = []
+
+[project.optional-dependencies]
+dev = []
+
+[tool.setuptools.packages.find]
+where = ["src"]
