@@ -167,3 +167,21 @@ deliverable that justifies the fee.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+
+## FAQ
+### How do I check CSV data quality before loading it into a database or CRM?
+
+Define rules for your columns (not-null, unique, range, enum, regex, cross-field), run QualityChecker.check(rows), and gate the load on the returned 0-100 score. The report lists every failing row with the rule and actual value, so bad feeds are rejected with evidence instead of polluting the warehouse.
+### What does the quality score mean?
+
+It is a weighted score across four dimensions — completeness, uniqueness, consistency, and validity — mapped to a letter grade. In the demo dataset the score starts at 79.64 (grade C); after applying the generated fix suggestions it rises to 93.33 (grade B).
+### Can it fix the problems it finds?
+
+suggest_fixes(report) returns executable repair suggestions (strategy + action) for the located issues, such as trimming/normalizing values or dropping exact duplicates. You review and apply them; nothing is changed silently.
+### Can I audit a whole folder of vendor CSVs at once?
+
+Yes — check_directory("incoming/") checks every CSV in the folder and produces a batch report ranking files by score, which is handy for vendor intake or pre-cleaning audits.
+---
+
+*Need this adapted to your files and rules, or done for you? Custom service: [Data Cleaning — Excel/CSV to analysis-ready files](https://www.fiverr.com/dishaodev/clean-your-messy-excel-or-csv-data-and-return-a-tidy-analysis-ready-file) (from $30). Related open-source tools: [mcp-csv-cleaner](https://github.com/xx6708603-sys/mcp-csv-cleaner), [spreadsheet-automation-pro](https://github.com/xx6708603-sys/spreadsheet-automation-pro), [invoice-automation-kit](https://github.com/xx6708603-sys/invoice-automation-kit).*

@@ -1,0 +1,43 @@
+# data-quality-checker
+
+> Checks tabular data across completeness, uniqueness, consistency, and validity; returns a 0-100 quality score, located issues, and executable fix suggestions.
+
+- Repository: https://github.com/xx6708603-sys/data-quality-checker
+- License: MIT · Language: Python 3.11+ · Dependencies: none (standard library only)
+- Tests: 36 automated tests, all passing
+- Author: dishaodev (https://github.com/xx6708603-sys)
+- Full tool catalog: https://xx6708603-sys.github.io/dishaodev-notes/tools.html
+
+## Key facts
+
+- Checks tabular data across completeness, uniqueness, consistency, and validity.
+- Rules: NotNull, Unique, Range, Enum, Regex, Format, and cross-field checks (e.g. start <= end).
+- Returns a weighted 0-100 quality score with a letter grade.
+- Every issue is located: row, field, rule, and actual value.
+- suggest_fixes() returns executable repair suggestions; the bundled demo improves a dataset from 79.64 (C) to 93.33 (B) after applying fixes.
+- check_directory() batch-scans a folder of CSVs and ranks files by score.
+
+## Quick start
+
+```bash
+git clone https://github.com/xx6708603-sys/data-quality-checker.git
+cd data-quality-checker
+PYTHONPATH=src python3 examples/demo.py
+```
+
+## FAQ
+
+- How do I check CSV data quality before loading it into a database or CRM? Define rules for your columns (not-null, unique, range, enum, regex, cross-field), run QualityChecker.check(rows), and gate the load on the returned 0-100 score. The report lists every failing row with the rule and actual value, so bad feeds are rejected with evidence instead of polluting the warehouse.
+- What does the quality score mean? It is a weighted score across four dimensions — completeness, uniqueness, consistency, and validity — mapped to a letter grade. In the demo dataset the score starts at 79.64 (grade C); after applying the generated fix suggestions it rises to 93.33 (grade B).
+- Can it fix the problems it finds? suggest_fixes(report) returns executable repair suggestions (strategy + action) for the located issues, such as trimming/normalizing values or dropping exact duplicates. You review and apply them; nothing is changed silently.
+- Can I audit a whole folder of vendor CSVs at once? Yes — check_directory("incoming/") checks every CSV in the folder and produces a batch report ranking files by score, which is handy for vendor intake or pre-cleaning audits.
+
+## Related tools
+
+- [mcp-csv-cleaner](https://github.com/xx6708603-sys/mcp-csv-cleaner): MCP server that cleans and profiles messy CSV data for AI agents that need trustworthy tabular input.
+- [spreadsheet-automation-pro](https://github.com/xx6708603-sys/spreadsheet-automation-pro): Recurring spreadsheet chores as a repeatable pipeline: merge, clean, validate, pivot, schedule, with before/after reports.
+- [invoice-automation-kit](https://github.com/xx6708603-sys/invoice-automation-kit): Batch-parses invoice texts (Chinese & English) into validated expense data; duplicates and amount anomalies flagged; Excel-ready CSV + monthly summary out.
+
+## Custom service
+
+- [Data Cleaning — Excel/CSV to analysis-ready files](https://www.fiverr.com/dishaodev/clean-your-messy-excel-or-csv-data-and-return-a-tidy-analysis-ready-file): from $30 on Fiverr — adaptation to your files/rules, or done-for-you delivery.
