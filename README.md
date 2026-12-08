@@ -1,5 +1,7 @@
 # data-quality-checker
 
+[![Tests](https://github.com/xx6708603-sys/data-quality-checker/actions/workflows/tests.yml/badge.svg)](https://github.com/xx6708603-sys/data-quality-checker/actions/workflows/tests.yml) ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+
 A zero-dependency Python 3.11+ library that checks tabular data quality
 across four dimensions — completeness, uniqueness, consistency, and
 validity — and returns a weighted 0–100 quality score, a located issue
