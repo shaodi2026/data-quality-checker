@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rule DSL reference — data-quality-checker</title><style>
+body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;max-width:860px;margin:0 auto;padding:24px 20px 60px;line-height:1.65;color:#1a1a1a}
+nav{border-bottom:2px solid #e5e5e5;padding-bottom:10px;margin-bottom:24px}
+nav a{margin-right:16px;color:#0b5cad;text-decoration:none;font-weight:600}
+nav a:hover{text-decoration:underline}
+h1{font-size:1.9em} h2{margin-top:1.6em;border-bottom:1px solid #eee;padding-bottom:4px}
+pre{background:#f6f8fa;border:1px solid #e1e4e8;border-radius:6px;padding:14px;overflow-x:auto;font-size:.86em;line-height:1.5}
+code{background:#f0f0f0;padding:1px 5px;border-radius:4px;font-size:.92em}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;margin:14px 0;font-size:.92em}
+th,td{border:1px solid #ddd;padding:7px 11px;text-align:left;vertical-align:top}
+th{background:#f6f8fa}
+.note{border-left:4px solid #c98a00;background:#fdf6e3;padding:10px 16px;margin:16px 0;border-radius:0 6px 6px 0}
+footer{margin-top:48px;border-top:1px solid #e5e5e5;padding-top:12px;color:#666;font-size:.88em}
+</style></head>
+<body><nav><a href="index.html">Home</a><a href="dsl.html">Rule DSL</a><a href="api.html">API reference</a><a href="examples.html">Examples</a><a href="faq.html">FAQ</a><a href="https://github.com/shaodi2026/data-quality-checker">GitHub</a></nav>
+
+<h1>Rule DSL reference</h1>
+<p>Rules can live in a YAML-style file instead of code. The parser is hand-written standard-library Python (no PyYAML), and the DSL compiles to exactly the same rule objects as the code API — the test suite proves both forms produce identical issue lists on random data.</p>
+
+<pre><code>from data_quality_checker import QualityChecker
+
+checker = QualityChecker.from_dsl_file("rules.yaml")
+report = checker.check_csv("customers.csv")</code></pre>
+
+<h2>File structure</h2>
+<p>A rule file has a top-level <code>rules:</code> sequence and an optional <code>weights:</code> mapping. Each rule is a mapping with a <code>type</code> and type-specific keys; every rule also accepts an optional <code>id</code> to override its default rule id.</p>
+
+<pre><code>rules:
+  - type: not_null        # completeness
+    field: email
+  - type: unique          # uniqueness (field, or fields: [a, b] composite)
+    field: id
+  - type: range           # validity
+    field: age
+    min: 0
+    max: 120
+  - type: enum            # validity
+    field: status
+    allowed: [active, pending, closed]
+  - type: regex           # validity
+    field: email
+    pattern: "[^@\\s]+@[^@\\s]+\\.[^@\\s]+"
+  - type: format          # consistency: strip_lower | date | strip | lower | upper
+    field: city
+    normalizer: strip_lower
+  - type: cross_field     # consistency: le | lt | ge | gt | eq | ne | implies_not_null
+    relation: le
+    left: start
+    right: end
+weights:
+  validity: 0.4</code></pre>
+
+<h2>Rule types</h2>
+<table>
+<tr><th>Type</th><th>Dimension</th><th>Required keys</th><th>Optional keys</th><th>Semantics</th></tr>
+<tr><td><code>not_null</code></td><td>completeness</td><td><code>field</code></td><td><code>id</code></td><td>Field must be present and non-missing (missing = absent, <code>None</code>, or empty/whitespace string).</td></tr>
+<tr><td><code>unique</code></td><td>uniqueness</td><td>exactly one of <code>field</code> / <code>fields</code></td><td><code>id</code></td><td>Key must not repeat; every occurrence after the first is an issue. <code>fields: [a, b]</code> makes a composite key. Rows whose key is fully missing are skipped (completeness rules cover them).</td></tr>
+<tr><td><code>range</code></td><td>validity</td><td><code>field</code>, and <code>min</code> and/or <code>max</code></td><td><code>id</code></td><td>Numeric value within [min, max]. Non-numeric values are reported as issues, never crash the check. Missing values are skipped.</td></tr>
+<tr><td><code>enum</code></td><td>validity</td><td><code>field</code>, <code>allowed</code> (non-empty list)</td><td><code>id</code></td><td>Value must be one of <code>allowed</code>. Missing values are skipped.</td></tr>
+<tr><td><code>regex</code></td><td>validity</td><td><code>field</code>, <code>pattern</code></td><td><code>id</code></td><td>Value must <em>fully</em> match the pattern (<code>re.fullmatch</code>). Missing values are skipped. In double-quoted scalars, escape backslashes (<code>"\\s"</code>).</td></tr>
+<tr><td><code>format</code></td><td>consistency</td><td><code>field</code>, <code>normalizer</code></td><td><code>description</code>, <code>id</code></td><td>Value must already be in canonical form. Normalizers: <code>strip_lower</code> (trim + lowercase), <code>strip</code>, <code>lower</code>, <code>upper</code>, <code>date</code> (ISO <code>YYYY-MM-DD</code>). <code>description</code> overrides the wording in issue messages.</td></tr>
+<tr><td><code>cross_field</code></td><td>consistency</td><td><code>relation</code>, <code>left</code>, <code>right</code> (numeric relations); <code>implies_not_null</code> also needs <code>when_value</code></td><td><code>id</code></td><td>Relations <code>le lt ge gt eq ne</code> compare two numeric fields per row (e.g. <code>start &lt;= end</code>). <code>implies_not_null</code>: when <code>left</code> equals <code>when_value</code>, <code>right</code> must be non-missing.</td></tr>
+</table>
+
+<h2>Weights</h2>
+<p>The overall score is the weighted average of dimension scores. Defaults: completeness 0.30, uniqueness 0.25, consistency 0.20, validity 0.25. The <code>weights:</code> block overrides individual dimensions; dimensions with no checks are excluded and the remaining weights renormalized.</p>
+
+<h2>Parser subset and errors</h2>
+<p>The parser supports indentation mappings, block and flow sequences, quoted and plain scalars, and comments. Anything outside that subset — flow mappings, block scalars, tabs in indentation, duplicate keys, unknown rule keys — raises <code>DSLError</code> with the exact line number instead of being silently misread.</p>
+<div class="note"><strong>Scalar types matter.</strong> YAML scalars keep their types: <code>allowed: [1, 2]</code> is a list of integers, which will never match CSV string values. Quote enum values when your data arrives as strings: <code>allowed: ["1", "2"]</code>.</div>
+
+<h2>Entry points</h2>
+<table>
+<tr><th>Function</th><th>Returns</th></tr>
+<tr><td><code>QualityChecker.from_dsl_file(path)</code> / <code>QualityChecker.from_dsl(text)</code></td><td>A ready checker (rules + weights applied)</td></tr>
+<tr><td><code>load_checker_file(path)</code> / <code>load_checker(text)</code></td><td>Same, as module-level functions</td></tr>
+<tr><td><code>load_rules_file(path)</code> / <code>load_rules(text)</code></td><td><code>(rules, weights)</code> without building a checker</td></tr>
+<tr><td><code>compile_rules(document)</code></td><td>Compile an already-parsed document</td></tr>
+<tr><td><code>parse_yaml(text)</code></td><td>The raw parsed document (for inspection)</td></tr>
+</table>
+<p>A complete worked file ships in the repository at <code>examples/rules.yaml</code>; scenario 5 on the <a href="examples.html">Examples</a> page shows the DSL → JSON → trend flow end to end.</p>
+
+<footer>data-quality-checker 2.0.0 — zero-dependency data quality checks for tabular data. MIT license. <a href="https://github.com/shaodi2026/data-quality-checker">Source on GitHub</a>.</footer></body></html>

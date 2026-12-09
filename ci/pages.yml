@@ -1,0 +1,45 @@
+# GitHub Pages deployment for the docs/ static site.
+#
+# How to enable (one-time, in the GitHub web UI):
+#   1. Create this file as .github/workflows/pages.yml in the repo
+#      (the publish pipeline copies ci/pages.yml there).
+#   2. Repository Settings -> Pages -> Build and deployment ->
+#      Source: "GitHub Actions".
+#   3. Push to main (or run the workflow manually); the site appears at
+#      https://shaodi2026.github.io/data-quality-checker/
+#
+# Alternative without Actions: Settings -> Pages -> Source:
+# "Deploy from a branch", branch main, folder /docs. The docs/ folder
+# is plain static HTML, so both routes serve the same site.
+
+name: Deploy docs to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deployment
+        uses: actions/deploy-pages@v4

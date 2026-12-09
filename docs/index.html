@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>data-quality-checker — zero-dependency data quality checks</title><style>
+body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;max-width:860px;margin:0 auto;padding:24px 20px 60px;line-height:1.65;color:#1a1a1a}
+nav{border-bottom:2px solid #e5e5e5;padding-bottom:10px;margin-bottom:24px}
+nav a{margin-right:16px;color:#0b5cad;text-decoration:none;font-weight:600}
+nav a:hover{text-decoration:underline}
+h1{font-size:1.9em} h2{margin-top:1.6em;border-bottom:1px solid #eee;padding-bottom:4px}
+pre{background:#f6f8fa;border:1px solid #e1e4e8;border-radius:6px;padding:14px;overflow-x:auto;font-size:.86em;line-height:1.5}
+code{background:#f0f0f0;padding:1px 5px;border-radius:4px;font-size:.92em}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;margin:14px 0;font-size:.92em}
+th,td{border:1px solid #ddd;padding:7px 11px;text-align:left;vertical-align:top}
+th{background:#f6f8fa}
+.out{background:#fbfbf5}
+.step{border-left:4px solid #0b5cad;background:#f4f8fc;padding:10px 16px;margin:16px 0;border-radius:0 6px 6px 0}
+footer{margin-top:48px;border-top:1px solid #e5e5e5;padding-top:12px;color:#666;font-size:.88em}
+</style></head>
+<body><nav><a href="index.html">Home</a><a href="dsl.html">Rule DSL</a><a href="api.html">API reference</a><a href="examples.html">Examples</a><a href="faq.html">FAQ</a><a href="https://github.com/shaodi2026/data-quality-checker">GitHub</a></nav>
+
+<h1>data-quality-checker</h1>
+<p><strong>Zero-dependency data quality checks for tabular data: declare rules in code or YAML, get a 0–100 score with every problem located by row, re-validate only what changed, and diff quality over time.</strong></p>
+<p>Pure Python 3.11+ standard library — no pandas, no YAML library, no dependency tree. Version 2.0.0. It checks four dimensions (completeness, uniqueness, consistency, validity) and returns a weighted quality score, a located issue list, executable fix suggestions, fingerprint-based incremental re-validation, and Markdown trend reports.</p>
+
+<h2>Quick start in 3 steps</h2>
+
+<div class="step"><strong>Step 1 — install</strong> (PyPI release pending; until it lands, install from a checkout):
+<pre><code>pip install data-quality-checker   # after the PyPI release
+# or, from a checkout today:
+git clone https://github.com/shaodi2026/data-quality-checker.git
+cd data-quality-checker && pip install .</code></pre></div>
+
+<div class="step"><strong>Step 2 — declare rules and check</strong> (code, or a <a href="dsl.html">DSL rule file</a>):
+<pre><code>from data_quality_checker import (
+    EnumRule, NotNullRule, QualityChecker, RangeRule, RegexRule, UniqueRule,
+)
+
+checker = QualityChecker([
+    NotNullRule("email"),
+    UniqueRule("id"),
+    RangeRule("age", 0, 120),
+    EnumRule("status", ["active", "pending", "closed"]),
+    RegexRule("email", r"[^@\s]+@[^@\s]+\.[^@\s]+"),
+])
+report = checker.check_csv("customers.csv")
+print(report.score, report.grade, len(report.issues))</code></pre></div>
+
+<div class="step"><strong>Step 3 — read the located report</strong> and gate your load on the score:
+<pre class="out"><code>Source: customers.csv
+Rows: 5
+Quality score: 79.55 (grade C)
+Dimension scores:
+  completeness: 80.00 (1 issues / 5 checks)
+  uniqueness: 80.00 (1 issues / 5 checks)
+  validity: 78.57 (3 issues / 14 checks)
+Issues: 5
+  row 2 | email | not_null:email | completeness | actual='' | email is missing
+  row 3 | order_id | unique:order_id | uniqueness | actual='1002' | duplicate key ('1002',), first seen at row 2
+  ...</code></pre>
+<p>Every issue carries its row, field, rule, and actual value. <code>report.to_json()</code> gives the machine-readable form; <code>suggest_fixes(report)</code> returns executable repair strategies. See <a href="examples.html">Examples</a> for the full flow.</p></div>
+
+<h2>What it does</h2>
+<table>
+<tr><th>Capability</th><th>What it gives you</th></tr>
+<tr><td>Four-dimension scoring</td><td>Completeness, uniqueness, consistency, validity; weighted 0–100 score, grades A–F</td></tr>
+<tr><td>Located issues</td><td>Row number, field, rule id, actual value, and message for every problem</td></tr>
+<tr><td>Declarative rule DSL</td><td>YAML-style rule files, hand-written stdlib parser, line-numbered errors — see the <a href="dsl.html">DSL reference</a></td></tr>
+<tr><td>Incremental validation</td><td>SHA-256 row fingerprints; only new/changed rows re-evaluated; result identical to a full check</td></tr>
+<tr><td>Trend reports</td><td>Score movement, dimension/rule deltas, top improved/worsened fields, as Markdown</td></tr>
+<tr><td>Fix suggestions &amp; helpers</td><td>Per-rule repair strategies plus <code>dedupe</code>, <code>fill_missing</code>, <code>normalize_field</code>, <code>clamp_range</code></td></tr>
+<tr><td>Batch CSV checks</td><td><code>check_csv</code>, <code>check_batch</code>, <code>check_directory</code> with row-weighted summaries</td></tr>
+<tr><td>Zero dependencies</td><td>Standard library only; embeds in scripts, cron jobs, agent tools, client deliverables</td></tr>
+</table>
+
+<h2>Measured performance</h2>
+<p>On 50,000 seeded dirty rows (best of 3, development machine, 2026-12-10): full 7-rule check <strong>0.292 s</strong> (~171k rows/s); incremental recheck of 600 changed rows <strong>0.258 s</strong>; 16-rule heavy set 0.632 s full / 0.372 s incremental. A measured comparison against Great Expectations, cleanlab, and Miller — same data, same subset tasks — is in <a href="https://github.com/shaodi2026/data-quality-checker/blob/main/benchmarks/compare/RESULTS.md">benchmarks/compare/RESULTS.md</a>: this package's wheel is 37 KB with zero dependencies (vs 377 MB / 571 MB site-packages for the Python frameworks), and its subset-task counts matched Great Expectations and Miller exactly on the shared definitions.</p>
+
+<h2>Where to go next</h2>
+<ul>
+<li><a href="dsl.html">Rule DSL reference</a> — every rule type, key, and parser rule</li>
+<li><a href="api.html">API reference</a> — generated from the 2.0.0 source</li>
+<li><a href="examples.html">Examples</a> — five runnable scenarios with real outputs</li>
+<li><a href="faq.html">FAQ</a> — scoring, fixing, incremental checks, limits</li>
+<li><a href="https://github.com/shaodi2026/data-quality-checker">GitHub repository</a> — source, tests (163, all passing), benchmarks</li>
+</ul>
+
+<footer>data-quality-checker 2.0.0 — zero-dependency data quality checks for tabular data. MIT license. <a href="https://github.com/shaodi2026/data-quality-checker">Source on GitHub</a>.</footer></body></html>

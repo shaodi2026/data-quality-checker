@@ -1,0 +1,8 @@
+include README.md LICENSE CHANGELOG.md RELEASE-NOTES.md CONTRIBUTING.md
+include pyproject.toml
+recursive-include examples *.py *.yaml *.csv
+recursive-include docs *.html
+recursive-include benchmarks *.py *.md
+global-exclude *.pyc
+global-exclude __pycache__
+prune tests/__pycache__

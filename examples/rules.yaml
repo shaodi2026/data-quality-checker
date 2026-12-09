@@ -1,0 +1,25 @@
+# Example rule set for the demo dataset, in the data-quality-checker DSL.
+# It compiles to exactly the rules that examples/demo.py builds in code.
+rules:
+  - type: not_null        # completeness
+    field: email
+  - type: unique          # uniqueness
+    field: id
+  - type: range           # validity
+    field: age
+    min: 0
+    max: 120
+  - type: enum            # validity
+    field: status
+    allowed: [active, pending, closed]
+  - type: regex           # validity
+    field: email
+    pattern: "[^@\\s]+@[^@\\s]+\\.[^@\\s]+"
+  - type: format          # consistency
+    field: city
+    normalizer: strip_lower
+    description: trimmed lowercase city
+  - type: cross_field     # consistency
+    relation: le
+    left: start
+    right: end

@@ -1,42 +1,62 @@
 # data-quality-checker
 
-> Checks tabular data across completeness, uniqueness, consistency, and validity; returns a 0-100 quality score, located issues, and executable fix suggestions.
+> Checks tabular data across completeness, uniqueness, consistency, and validity; returns a 0-100 quality score, located issues, and executable fix suggestions. Version 2 adds a declarative YAML-style rule DSL, fingerprint-based incremental validation, and Markdown trend reports.
 
-- Repository: https://github.com/xx6708603-sys/data-quality-checker
+- Repository: https://github.com/shaodi2026/data-quality-checker
+- Documentation: https://shaodi2026.github.io/data-quality-checker/
+- Install: pip install data-quality-checker (PyPI release pending; pip install . from a checkout works today)
 - License: MIT · Language: Python 3.11+ · Dependencies: none (standard library only)
-- Tests: 36 automated tests, all passing
-- Author: dishaodev (https://github.com/xx6708603-sys)
-- Full tool catalog: https://xx6708603-sys.github.io/dishaodev-notes/tools.html
+- Version: 2.0.0
+- Tests: 163 automated tests, all passing (including randomized oracles for DSL-vs-code, incremental-vs-full, and trend-vs-naive equivalence)
+- Author: dishaodev (https://github.com/shaodi2026)
+- Full tool catalog: https://shaodi2026.github.io/dishaodev-notes/tools.html
 
 ## Key facts
 
 - Checks tabular data across completeness, uniqueness, consistency, and validity.
-- Rules: NotNull, Unique, Range, Enum, Regex, Format, and cross-field checks (e.g. start <= end).
-- Returns a weighted 0-100 quality score with a letter grade.
-- Every issue is located: row, field, rule, and actual value.
+- Rules: NotNull, Unique (single/composite), Range, Enum, Regex, Format, and cross-field checks (numeric relations, implies_not_null).
+- Rules can be declared in a YAML-style DSL file (examples/rules.yaml) parsed by a hand-written standard-library parser with line-numbered errors; DSL rules compile to the same rule objects as the code API.
+- Returns a weighted 0-100 quality score with a letter grade; every issue is located (row, field, rule, actual value).
+- Incremental validation: SHA-256 row fingerprints and JSON snapshots let check_incremental re-evaluate only new/changed rows, classify issues as new/fixed/unchanged, and produce a report identical to a full check.
+- Trend comparison: compare_reports/compare_dicts produce score movement, dimension and rule deltas, top worsened/improved fields, rendered as Markdown.
 - suggest_fixes() returns executable repair suggestions; the bundled demo improves a dataset from 79.64 (C) to 93.33 (B) after applying fixes.
 - check_directory() batch-scans a folder of CSVs and ranks files by score.
+- Benchmark (measured locally 2026-12-10, 50,000 dirty rows, best of 3): full check 0.292s (~171k rows/s); incremental check with 600 changed rows 0.258s standard rule set, 1.7x faster than full check under a 16-rule set (0.372s vs 0.632s). Measured comparison vs Great Expectations 1.25.0, cleanlab 2.9.0, Miller 6.13.0 in benchmarks/compare/RESULTS.md: identical subset-task counts where definitions match; 37 KB wheel, 0.30s startup.
 
 ## Quick start
 
 ```bash
-git clone https://github.com/xx6708603-sys/data-quality-checker.git
+git clone https://github.com/shaodi2026/data-quality-checker.git
 cd data-quality-checker
 PYTHONPATH=src python3 examples/demo.py
 ```
 
+```python
+from data_quality_checker import QualityChecker, compare_reports
+
+checker = QualityChecker.from_dsl_file("examples/rules.yaml")
+report = checker.check(rows, source="customers")
+snapshot = checker.snapshot(rows)
+result = checker.check_incremental(new_rows, snapshot)
+trend = compare_reports(report, result.report)
+print(trend.to_markdown())
+```
+
 ## FAQ
 
-- How do I check CSV data quality before loading it into a database or CRM? Define rules for your columns (not-null, unique, range, enum, regex, cross-field), run QualityChecker.check(rows), and gate the load on the returned 0-100 score. The report lists every failing row with the rule and actual value, so bad feeds are rejected with evidence instead of polluting the warehouse.
+- How do I check CSV data quality before loading it into a database or CRM? Define rules for your columns (not-null, unique, range, enum, regex, cross-field) in code or a YAML rule file, run the checker, and gate the load on the returned 0-100 score. The report lists every failing row with the rule and actual value, so bad feeds are rejected with evidence instead of polluting the warehouse.
 - What does the quality score mean? It is a weighted score across four dimensions — completeness, uniqueness, consistency, and validity — mapped to a letter grade. In the demo dataset the score starts at 79.64 (grade C); after applying the generated fix suggestions it rises to 93.33 (grade B).
 - Can it fix the problems it finds? suggest_fixes(report) returns executable repair suggestions (strategy + action) for the located issues, such as trimming/normalizing values or dropping exact duplicates. You review and apply them; nothing is changed silently.
+- How do I avoid re-checking a whole feed when only a few rows changed? Take a snapshot with checker.snapshot(rows), save it as JSON, then checker.check_incremental(new_rows, snapshot) re-evaluates only new/changed rows (uniqueness is rescanned) and classifies issues as new, fixed, or unchanged. The merged report is identical to a full check.
+- How do I show quality improved after cleaning? compare_reports(before, after).to_markdown() renders score movement, dimension and rule deltas, and top worsened/improved fields as a Markdown report.
 - Can I audit a whole folder of vendor CSVs at once? Yes — check_directory("incoming/") checks every CSV in the folder and produces a batch report ranking files by score, which is handy for vendor intake or pre-cleaning audits.
+- Do I need pandas or a YAML library? No — pure standard-library Python 3.11+, including a hand-written YAML-style rule parser with line-numbered errors.
 
 ## Related tools
 
-- [mcp-csv-cleaner](https://github.com/xx6708603-sys/mcp-csv-cleaner): MCP server that cleans and profiles messy CSV data for AI agents that need trustworthy tabular input.
-- [spreadsheet-automation-pro](https://github.com/xx6708603-sys/spreadsheet-automation-pro): Recurring spreadsheet chores as a repeatable pipeline: merge, clean, validate, pivot, schedule, with before/after reports.
-- [invoice-automation-kit](https://github.com/xx6708603-sys/invoice-automation-kit): Batch-parses invoice texts (Chinese & English) into validated expense data; duplicates and amount anomalies flagged; Excel-ready CSV + monthly summary out.
+- [mcp-csv-cleaner](https://github.com/shaodi2026/mcp-csv-cleaner): MCP server that cleans and profiles messy CSV data for AI agents that need trustworthy tabular input.
+- [spreadsheet-automation-pro](https://github.com/shaodi2026/spreadsheet-automation-pro): Recurring spreadsheet chores as a repeatable pipeline: merge, clean, validate, pivot, schedule, with before/after reports.
+- [invoice-automation-kit](https://github.com/shaodi2026/invoice-automation-kit): Batch-parses invoice texts (Chinese & English) into validated expense data; duplicates and amount anomalies flagged; Excel-ready CSV + monthly summary out.
 
 ## Custom service
 

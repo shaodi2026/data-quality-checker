@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Examples — data-quality-checker</title><style>
+body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;max-width:860px;margin:0 auto;padding:24px 20px 60px;line-height:1.65;color:#1a1a1a}
+nav{border-bottom:2px solid #e5e5e5;padding-bottom:10px;margin-bottom:24px}
+nav a{margin-right:16px;color:#0b5cad;text-decoration:none;font-weight:600}
+nav a:hover{text-decoration:underline}
+h1{font-size:1.9em} h2{margin-top:1.6em;border-bottom:1px solid #eee;padding-bottom:4px}
+pre{background:#f6f8fa;border:1px solid #e1e4e8;border-radius:6px;padding:14px;overflow-x:auto;font-size:.86em;line-height:1.5}
+code{background:#f0f0f0;padding:1px 5px;border-radius:4px;font-size:.92em}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;margin:14px 0;font-size:.92em}
+th,td{border:1px solid #ddd;padding:7px 11px;text-align:left;vertical-align:top}
+th{background:#f6f8fa}
+.out{background:#fbfbf5}
+.tag{display:inline-block;background:#e8f3e8;border:1px solid #b9d8b9;border-radius:4px;padding:0 7px;font-size:.8em;margin-left:8px}
+footer{margin-top:48px;border-top:1px solid #e5e5e5;padding-top:12px;color:#666;font-size:.88em}
+</style></head>
+<body><nav><a href="index.html">Home</a><a href="dsl.html">Rule DSL</a><a href="api.html">API reference</a><a href="examples.html">Examples</a><a href="faq.html">FAQ</a><a href="https://github.com/shaodi2026/data-quality-checker">GitHub</a></nav>
+<h1>Examples</h1><p>Five runnable scenarios from <code>examples/scenarios/</code> in the repository. Each output below is the verbatim result of running the script against version 2.0.0. Run any of them with <code>PYTHONPATH=src python3 examples/scenarios/&lt;file&gt;</code> from a checkout, or drop the <code>sys.path</code> line after <code>pip install</code>.</p><h2>Gate a CSV load on the quality score<span class="tag">01_csv_load_gate.py</span></h2><p>Pre-load validation: check a vendor CSV and refuse the load below grade B, with every failing row located.</p><h3>Code</h3><pre><code>&quot;&quot;&quot;Scenario 1: gate a CSV load on the quality score.
+
+Writes a small vendor CSV, checks it, and refuses the load when the
+score is below grade B — the pattern for pre-load validation in a
+pipeline or cron job.
+
+Run: PYTHONPATH=src python3 examples/scenarios/01_csv_load_gate.py
+&quot;&quot;&quot;
+from __future__ import annotations
+
+import csv
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / &quot;src&quot;))
+
+from data_quality_checker import (  # noqa: E402
+    EnumRule,
+    NotNullRule,
+    QualityChecker,
+    RangeRule,
+    RegexRule,
+    UniqueRule,
+)
+
+ROWS = [
+    {&quot;order_id&quot;: &quot;1001&quot;, &quot;email&quot;: &quot;amy@shop.example&quot;, &quot;qty&quot;: &quot;2&quot;, &quot;status&quot;: &quot;paid&quot;},
+    {&quot;order_id&quot;: &quot;1002&quot;, &quot;email&quot;: &quot;&quot;, &quot;qty&quot;: &quot;1&quot;, &quot;status&quot;: &quot;paid&quot;},
+    {&quot;order_id&quot;: &quot;1002&quot;, &quot;email&quot;: &quot;ben@shop.example&quot;, &quot;qty&quot;: &quot;0&quot;, &quot;status&quot;: &quot;paid&quot;},
+    {&quot;order_id&quot;: &quot;1003&quot;, &quot;email&quot;: &quot;not-an-email&quot;, &quot;qty&quot;: &quot;5&quot;, &quot;status&quot;: &quot;shipped&quot;},
+    {&quot;order_id&quot;: &quot;1004&quot;, &quot;email&quot;: &quot;cy@shop.example&quot;, &quot;qty&quot;: &quot;3&quot;, &quot;status&quot;: &quot;refunded&quot;},
+]
+
+
+def main() -&gt; None:
+    checker = QualityChecker([
+        NotNullRule(&quot;email&quot;),
+        UniqueRule(&quot;order_id&quot;),
+        RangeRule(&quot;qty&quot;, 1, 1000),
+        EnumRule(&quot;status&quot;, [&quot;paid&quot;, &quot;shipped&quot;, &quot;cancelled&quot;]),
+        RegexRule(&quot;email&quot;, r&quot;[^@\s]+@[^@\s]+\.[^@\s]+&quot;),
+    ])
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / &quot;orders.csv&quot;
+        with path.open(&quot;w&quot;, newline=&quot;&quot;, encoding=&quot;utf-8&quot;) as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(ROWS[0].keys()))
+            writer.writeheader()
+            writer.writerows(ROWS)
+        report = checker.check_csv(path)
+
+    print(report.to_text())
+    threshold = 85.0  # grade B
+    if report.score &gt;= threshold:
+        print(f&quot;LOAD ACCEPTED: score {report.score:.2f} &gt;= {threshold}&quot;)
+    else:
+        print(f&quot;LOAD REJECTED: score {report.score:.2f} &lt; {threshold} &quot;
+              f&quot;({len(report.issues)} issues to fix at the source)&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre><h3>Output (real run)</h3><pre class="out"><code>Source: orders.csv
+Rows: 5
+Quality score: 79.55 (grade C)
+Dimension scores:
+  completeness: 80.00 (1 issues / 5 checks)
+  uniqueness: 80.00 (1 issues / 5 checks)
+  validity: 78.57 (3 issues / 14 checks)
+Issues: 5
+  row 2 | email | not_null:email | completeness | actual=&#x27;&#x27; | email is missing
+  row 3 | order_id | unique:order_id | uniqueness | actual=&#x27;1002&#x27; | duplicate key (&#x27;1002&#x27;,), first seen at row 2
+  row 3 | qty | range:qty | validity | actual=&#x27;0&#x27; | qty=0.0 is below minimum 1
+  row 4 | email | regex:email | validity | actual=&#x27;not-an-email&#x27; | email=&#x27;not-an-email&#x27; does not match [^@\s]+@[^@\s]+\.[^@\s]+
+  row 5 | status | enum:status | validity | actual=&#x27;refunded&#x27; | status=&#x27;refunded&#x27; not in [&#x27;cancelled&#x27;, &#x27;paid&#x27;, &#x27;shipped&#x27;]
+LOAD REJECTED: score 79.55 &lt; 85.0 (5 issues to fix at the source)
+</code></pre><h2>Client audit: score, fix, prove the improvement<span class="tag">02_client_audit_fix_trend.py</span></h2><p>The data-cleaning service flow — audit, apply suggested repairs, deliver a Markdown trend report.</p><h3>Code</h3><pre><code>&quot;&quot;&quot;Scenario 2: client audit — score, fix, prove the improvement.
+
+The data-cleaning service flow: audit a client&#x27;s export, apply the
+suggested repairs, and deliver a Markdown trend report as evidence.
+
+Run: PYTHONPATH=src python3 examples/scenarios/02_client_audit_fix_trend.py
+&quot;&quot;&quot;
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / &quot;src&quot;))
+
+from data_quality_checker import (  # noqa: E402
+    EnumRule,
+    FormatRule,
+    NotNullRule,
+    QualityChecker,
+    RangeRule,
+    UniqueRule,
+    clamp_range,
+    compare_reports,
+    dedupe,
+    fill_missing,
+    normalize_field,
+    strip_lower,
+    suggest_fixes,
+)
+
+ROWS = [
+    {&quot;id&quot;: &quot;1&quot;, &quot;email&quot;: &quot;alice@example.com&quot;, &quot;age&quot;: &quot;31&quot;, &quot;status&quot;: &quot;active&quot;, &quot;city&quot;: &quot;hangzhou&quot;},
+    {&quot;id&quot;: &quot;2&quot;, &quot;email&quot;: &quot;&quot;, &quot;age&quot;: &quot;28&quot;, &quot;status&quot;: &quot;pending&quot;, &quot;city&quot;: &quot; HangZhou &quot;},
+    {&quot;id&quot;: &quot;2&quot;, &quot;email&quot;: &quot;bob@example.com&quot;, &quot;age&quot;: &quot;150&quot;, &quot;status&quot;: &quot;active&quot;, &quot;city&quot;: &quot;beijing&quot;},
+    {&quot;id&quot;: &quot;3&quot;, &quot;email&quot;: &quot;carol@example.com&quot;, &quot;age&quot;: &quot;44&quot;, &quot;status&quot;: &quot;unknown&quot;, &quot;city&quot;: &quot;beijing&quot;},
+    {&quot;id&quot;: &quot;4&quot;, &quot;email&quot;: &quot;dave@example.com&quot;, &quot;age&quot;: &quot;26&quot;, &quot;status&quot;: &quot;closed&quot;, &quot;city&quot;: &quot;shanghai&quot;},
+]
+
+
+def main() -&gt; None:
+    checker = QualityChecker([
+        NotNullRule(&quot;email&quot;),
+        UniqueRule(&quot;id&quot;),
+        RangeRule(&quot;age&quot;, 0, 120),
+        EnumRule(&quot;status&quot;, [&quot;active&quot;, &quot;pending&quot;, &quot;closed&quot;]),
+        FormatRule(&quot;city&quot;, strip_lower, &quot;trimmed lowercase city&quot;),
+    ])
+
+    before = checker.check(ROWS, source=&quot;client-export&quot;)
+    print(f&quot;Audit: score {before.score:.2f} (grade {before.grade}), &quot;
+          f&quot;{len(before.issues)} issues in {before.row_count} rows&quot;)
+    for suggestion in suggest_fixes(before):
+        print(f&quot;  [{suggestion.strategy}] {suggestion.rule_id}: {suggestion.action}&quot;)
+
+    cleaned = dedupe(ROWS, [&quot;id&quot;])
+    cleaned = fill_missing(cleaned, &quot;email&quot;, &quot;unknown@example.com&quot;)
+    cleaned = normalize_field(cleaned, &quot;city&quot;, &quot;strip_lower&quot;)
+    cleaned = clamp_range(cleaned, &quot;age&quot;, 0, 120)
+    # Business decision, not an automatic repair: map the unknown
+    # status back to a review state the client agreed on.
+    for row in cleaned:
+        if row[&quot;status&quot;] == &quot;unknown&quot;:
+            row[&quot;status&quot;] = &quot;pending&quot;
+
+    after = checker.check(cleaned, source=&quot;client-export-cleaned&quot;)
+    print(f&quot;\nAfter cleaning: score {after.score:.2f} (grade {after.grade}), &quot;
+          f&quot;{len(after.issues)} issues in {after.row_count} rows&quot;)
+    print(&quot;\n--- Trend report (deliverable) ---&quot;)
+    print(compare_reports(before, after).to_markdown(), end=&quot;&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre><h3>Output (real run)</h3><pre class="out"><code>Audit: score 80.00 (grade C), 5 issues in 5 rows
+  [map_to_allowed] enum:status: Map near-miss status values to the allowed set via a lookup table; send unmapped values back to the source system.
+  [normalize_format] format:city: Rewrite city to its canonical form (trim, case-fold, ISO dates) before loading downstream.
+  [fill_missing] not_null:email: Fill missing email with the column mode (categorical) or median (numeric), or a documented default; flag imputed rows.
+  [clamp_or_quarantine] range:age: Quarantine out-of-range age rows for source review; clamp only when the business rule allows it, never silently.
+  [dedupe_keep_first] unique:id: Drop later duplicates of id, keep the first occurrence; log dropped row numbers for audit.
+
+After cleaning: score 100.00 (grade A), 0 issues in 4 rows
+
+--- Trend report (deliverable) ---
+# Data quality trend: client-export -&gt; client-export-cleaned
+
+Score: 80.00 (grade C) -&gt; 100.00 (grade A) (+20.00)
+Rows: 5 -&gt; 4 | Issues: 5 -&gt; 0 (-5)
+
+## Dimension scores
+
+| Dimension | Score before | Score after | Delta | Issues before | Issues after |
+|---|---|---|---|---|---|
+| completeness | 80.00 | 100.00 | +20.00 | 1 | 0 |
+| consistency | 80.00 | 100.00 | +20.00 | 1 | 0 |
+| uniqueness | 80.00 | 100.00 | +20.00 | 1 | 0 |
+| validity | 80.00 | 100.00 | +20.00 | 2 | 0 |
+
+## Rule issue changes
+
+| Rule | Dimension | Before | After | Delta |
+|---|---|---|---|---|
+| enum:status | validity | 1 | 0 | -1 |
+| format:city | consistency | 1 | 0 | -1 |
+| not_null:email | completeness | 1 | 0 | -1 |
+| range:age | validity | 1 | 0 | -1 |
+| unique:id | uniqueness | 1 | 0 | -1 |
+
+## Top worsened fields
+
+No field got worse.
+
+## Top improved fields
+
+| Field | Before | After | Delta |
+|---|---|---|---|
+| age | 1 | 0 | -1 |
+| city | 1 | 0 | -1 |
+| email | 1 | 0 | -1 |
+| id | 1 | 0 | -1 |
+| status | 1 | 0 | -1 |
+</code></pre><h2>Recurring feed: snapshot once, recheck only changes<span class="tag">03_incremental_daily_feed.py</span></h2><p>Fingerprint snapshots make day-2 validation recheck only changed rows, classifying issues as new or fixed.</p><h3>Code</h3><pre><code>&quot;&quot;&quot;Scenario 3: recurring feed — snapshot once, recheck only changes.
+
+Day 1 takes a fingerprint snapshot and saves it to JSON. Day 2 loads
+the snapshot and validates the new delivery incrementally, reporting
+exactly which issues are new and which were fixed.
+
+Run: PYTHONPATH=src python3 examples/scenarios/03_incremental_daily_feed.py
+&quot;&quot;&quot;
+from __future__ import annotations
+
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / &quot;src&quot;))
+
+from data_quality_checker import (  # noqa: E402
+    EnumRule,
+    NotNullRule,
+    PreviousRun,
+    QualityChecker,
+    RangeRule,
+    RegexRule,
+    UniqueRule,
+)
+
+DAY1 = [
+    {&quot;id&quot;: &quot;1&quot;, &quot;email&quot;: &quot;alice@example.com&quot;, &quot;age&quot;: &quot;31&quot;, &quot;status&quot;: &quot;active&quot;},
+    {&quot;id&quot;: &quot;2&quot;, &quot;email&quot;: &quot;&quot;, &quot;age&quot;: &quot;28&quot;, &quot;status&quot;: &quot;pending&quot;},
+    {&quot;id&quot;: &quot;3&quot;, &quot;email&quot;: &quot;carol@example.com&quot;, &quot;age&quot;: &quot;150&quot;, &quot;status&quot;: &quot;active&quot;},
+    {&quot;id&quot;: &quot;4&quot;, &quot;email&quot;: &quot;dave@example.com&quot;, &quot;age&quot;: &quot;26&quot;, &quot;status&quot;: &quot;closed&quot;},
+]
+
+
+def build_checker() -&gt; QualityChecker:
+    return QualityChecker([
+        NotNullRule(&quot;email&quot;),
+        UniqueRule(&quot;id&quot;),
+        RangeRule(&quot;age&quot;, 0, 120),
+        EnumRule(&quot;status&quot;, [&quot;active&quot;, &quot;pending&quot;, &quot;closed&quot;]),
+        RegexRule(&quot;email&quot;, r&quot;[^@\s]+@[^@\s]+\.[^@\s]+&quot;),
+    ])
+
+
+def main() -&gt; None:
+    checker = build_checker()
+
+    snapshot = checker.snapshot(DAY1, source=&quot;feed-day1&quot;)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / &quot;fingerprints.json&quot;
+        snapshot.save(path)
+        restored = PreviousRun.load(path)
+    print(f&quot;Day 1 snapshot saved and restored: {len(restored.fingerprints)} row fingerprints&quot;)
+
+    day2 = [dict(row) for row in DAY1]
+    day2[1][&quot;email&quot;] = &quot;bob@example.com&quot;          # fixed: missing email
+    day2[2][&quot;age&quot;] = &quot;44&quot;                          # fixed: out-of-range age
+    day2.append({&quot;id&quot;: &quot;5&quot;, &quot;email&quot;: &quot;bad-email&quot;, &quot;age&quot;: &quot;30&quot;, &quot;status&quot;: &quot;active&quot;})
+
+    result = checker.check_incremental(day2, restored, source=&quot;feed-day2&quot;)
+    print(result.to_text())
+    print(f&quot;Rows rechecked: {result.rows_rechecked} of {len(day2)} &quot;
+          f&quot;(unchanged rows reused their day-1 results)&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre><h3>Output (real run)</h3><pre class="out"><code>Day 1 snapshot saved and restored: 4 row fingerprints
+Incremental check: feed-day2 (base: feed-day1)
+Rows: 2 unchanged, 2 changed, 1 new, 0 removed
+Rows rechecked: 3 (uniqueness scanned 5 rows)
+Issues: 1 new, 2 fixed, 0 unchanged
+Quality score: 97.92 (grade A)
+New issues:
+  row 5 | email | regex:email | actual=&#x27;bad-email&#x27; | email=&#x27;bad-email&#x27; does not match [^@\s]+@[^@\s]+\.[^@\s]+
+Fixed issues:
+  row 2 | email | not_null:email | was actual=&#x27;&#x27; | email is missing
+  row 3 | age | range:age | was actual=&#x27;150&#x27; | age=150.0 is above maximum 120
+Rows rechecked: 3 of 5 (unchanged rows reused their day-1 results)
+</code></pre><h2>Vendor intake: rank a folder of CSVs<span class="tag">04_vendor_batch_ranking.py</span></h2><p>check_directory scores every file; the batch report ranks vendors for accept/send-back decisions.</p><h3>Code</h3><pre><code>&quot;&quot;&quot;Scenario 4: vendor intake — rank a folder of CSVs by quality.
+
+Three vendors deliver the same schema. check_directory scores every
+file and the batch report ranks them, so intake can accept the clean
+feeds and send the dirty one back with evidence.
+
+Run: PYTHONPATH=src python3 examples/scenarios/04_vendor_batch_ranking.py
+&quot;&quot;&quot;
+from __future__ import annotations
+
+import csv
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / &quot;src&quot;))
+
+from data_quality_checker import (  # noqa: E402
+    EnumRule,
+    NotNullRule,
+    QualityChecker,
+    RangeRule,
+    RegexRule,
+    UniqueRule,
+)
+
+VENDORS = {
+    &quot;vendor_a.csv&quot;: [
+        {&quot;sku&quot;: &quot;A1&quot;, &quot;email&quot;: &quot;a@vendor.example&quot;, &quot;price&quot;: &quot;10&quot;, &quot;state&quot;: &quot;in_stock&quot;},
+        {&quot;sku&quot;: &quot;A2&quot;, &quot;email&quot;: &quot;b@vendor.example&quot;, &quot;price&quot;: &quot;20&quot;, &quot;state&quot;: &quot;in_stock&quot;},
+        {&quot;sku&quot;: &quot;A3&quot;, &quot;email&quot;: &quot;c@vendor.example&quot;, &quot;price&quot;: &quot;30&quot;, &quot;state&quot;: &quot;sold_out&quot;},
+    ],
+    &quot;vendor_b.csv&quot;: [
+        {&quot;sku&quot;: &quot;B1&quot;, &quot;email&quot;: &quot;&quot;, &quot;price&quot;: &quot;-5&quot;, &quot;state&quot;: &quot;in_stock&quot;},
+        {&quot;sku&quot;: &quot;B1&quot;, &quot;email&quot;: &quot;x@vendor.example&quot;, &quot;price&quot;: &quot;15&quot;, &quot;state&quot;: &quot;weird&quot;},
+        {&quot;sku&quot;: &quot;B2&quot;, &quot;email&quot;: &quot;not-an-email&quot;, &quot;price&quot;: &quot;25&quot;, &quot;state&quot;: &quot;in_stock&quot;},
+    ],
+    &quot;vendor_c.csv&quot;: [
+        {&quot;sku&quot;: &quot;C1&quot;, &quot;email&quot;: &quot;p@vendor.example&quot;, &quot;price&quot;: &quot;12&quot;, &quot;state&quot;: &quot;in_stock&quot;},
+        {&quot;sku&quot;: &quot;C2&quot;, &quot;email&quot;: &quot;&quot;, &quot;price&quot;: &quot;18&quot;, &quot;state&quot;: &quot;sold_out&quot;},
+        {&quot;sku&quot;: &quot;C3&quot;, &quot;email&quot;: &quot;r@vendor.example&quot;, &quot;price&quot;: &quot;22&quot;, &quot;state&quot;: &quot;in_stock&quot;},
+    ],
+}
+
+
+def main() -&gt; None:
+    checker = QualityChecker([
+        NotNullRule(&quot;email&quot;),
+        UniqueRule(&quot;sku&quot;),
+        RangeRule(&quot;price&quot;, 0, 100000),
+        EnumRule(&quot;state&quot;, [&quot;in_stock&quot;, &quot;sold_out&quot;]),
+        RegexRule(&quot;email&quot;, r&quot;[^@\s]+@[^@\s]+\.[^@\s]+&quot;),
+    ])
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, rows in VENDORS.items():
+            with (Path(tmp) / name).open(&quot;w&quot;, newline=&quot;&quot;, encoding=&quot;utf-8&quot;) as handle:
+                writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
+                writer.writeheader()
+                writer.writerows(rows)
+        batch = checker.check_directory(tmp)
+
+    print(batch.to_text())
+    ranked = sorted(batch.reports, key=lambda r: r.score, reverse=True)
+    print(&quot;\nIntake decision:&quot;)
+    for report in ranked:
+        verdict = &quot;ACCEPT&quot; if report.score &gt;= 85 else &quot;SEND BACK&quot;
+        print(f&quot;  {verdict}: {report.source} (score {report.score:.2f}, grade {report.grade})&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre><h3>Output (real run)</h3><pre class="out"><code>Batch: 3 files, 9 rows, 6 issues
+Average quality score: 84.29 (grade C)
+  vendor_a.csv: score 100.00 (grade A), 0 issues / 3 rows
+  vendor_b.csv: score 65.36 (grade D), 5 issues / 3 rows
+  vendor_c.csv: score 87.50 (grade B), 1 issues / 3 rows
+
+Intake decision:
+  ACCEPT: vendor_a.csv (score 100.00, grade A)
+  ACCEPT: vendor_c.csv (score 87.50, grade B)
+  SEND BACK: vendor_b.csv (score 65.36, grade D)
+</code></pre><h2>Rules as a file: DSL in, JSON report out<span class="tag">05_dsl_rules_json_export.py</span></h2><p>Load rules from a YAML-style file, store the JSON report, trend-compare stored reports later.</p><h3>Code</h3><pre><code>&quot;&quot;&quot;Scenario 5: rules as a file — DSL in, JSON report out.
+
+Non-programmers maintain the rule file; the pipeline loads it with
+QualityChecker.from_dsl_file and stores the JSON report so later runs
+can be trend-compared with compare_dicts.
+
+Run: PYTHONPATH=src python3 examples/scenarios/05_dsl_rules_json_export.py
+&quot;&quot;&quot;
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / &quot;src&quot;))
+
+from data_quality_checker import QualityChecker, compare_dicts  # noqa: E402
+
+RULES = &quot;&quot;&quot;
+rules:
+  - type: not_null
+    field: email
+  - type: unique
+    field: id
+  - type: range
+    field: age
+    min: 0
+    max: 120
+  - type: cross_field
+    relation: le
+    left: start
+    right: end
+weights:
+  validity: 0.4
+&quot;&quot;&quot;
+
+BEFORE = [
+    {&quot;id&quot;: &quot;1&quot;, &quot;email&quot;: &quot;alice@example.com&quot;, &quot;age&quot;: &quot;31&quot;, &quot;start&quot;: &quot;1&quot;, &quot;end&quot;: &quot;5&quot;},
+    {&quot;id&quot;: &quot;2&quot;, &quot;email&quot;: &quot;&quot;, &quot;age&quot;: &quot;150&quot;, &quot;start&quot;: &quot;9&quot;, &quot;end&quot;: &quot;5&quot;},
+]
+AFTER = [
+    {&quot;id&quot;: &quot;1&quot;, &quot;email&quot;: &quot;alice@example.com&quot;, &quot;age&quot;: &quot;31&quot;, &quot;start&quot;: &quot;1&quot;, &quot;end&quot;: &quot;5&quot;},
+    {&quot;id&quot;: &quot;2&quot;, &quot;email&quot;: &quot;bob@example.com&quot;, &quot;age&quot;: &quot;30&quot;, &quot;start&quot;: &quot;3&quot;, &quot;end&quot;: &quot;5&quot;},
+]
+
+
+def main() -&gt; None:
+    with tempfile.TemporaryDirectory() as tmp:
+        rules_path = Path(tmp) / &quot;rules.yaml&quot;
+        rules_path.write_text(RULES, encoding=&quot;utf-8&quot;)
+        checker = QualityChecker.from_dsl_file(rules_path)
+
+    print(f&quot;Rules loaded from DSL: {len(checker.rules)}&quot;)
+    before = checker.check(BEFORE, source=&quot;export-before&quot;)
+    after = checker.check(AFTER, source=&quot;export-after&quot;)
+
+    stored = json.loads(before.to_json())
+    print(f&quot;Stored JSON report: score={stored[&#x27;score&#x27;]} grade={stored[&#x27;grade&#x27;]} &quot;
+          f&quot;issues={len(stored[&#x27;issues&#x27;])} dimensions={sorted(stored[&#x27;dimension_stats&#x27;])}&quot;)
+
+    trend = compare_dicts(stored, json.loads(after.to_json()))
+    print(f&quot;Trend from stored JSON: {trend.score_before:.2f} -&gt; {trend.score_after:.2f} &quot;
+          f&quot;({trend.score_delta:+.2f}), issues {trend.total_issues_before} -&gt; {trend.total_issues_after}&quot;)
+    print(&quot;Improved fields:&quot;, [d.field for d in trend.top_improved_fields])
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre><h3>Output (real run)</h3><pre class="out"><code>Rules loaded from DSL: 4
+Stored JSON report: score=60.87 grade=D issues=3 dimensions=[&#x27;completeness&#x27;, &#x27;consistency&#x27;, &#x27;uniqueness&#x27;, &#x27;validity&#x27;]
+Trend from stored JSON: 60.87 -&gt; 100.00 (+39.13), issues 3 -&gt; 0
+Improved fields: [&#x27;age&#x27;, &#x27;email&#x27;, &#x27;start+end&#x27;]
+</code></pre>
+<footer>data-quality-checker 2.0.0 — zero-dependency data quality checks for tabular data. MIT license. <a href="https://github.com/shaodi2026/data-quality-checker">Source on GitHub</a>.</footer></body></html>

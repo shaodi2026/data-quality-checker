@@ -42,6 +42,10 @@ class Report:
             "score": self.score,
             "grade": self.grade,
             "dimension_scores": self.dimension_scores,
+            "dimension_stats": {
+                dim: {"checks": stat.checks, "issues": stat.issues, "score": stat.score}
+                for dim, stat in sorted(self.stats.items())
+            },
             "issues_by_dimension": self.issues_by_dimension(),
             "issues": [
                 {

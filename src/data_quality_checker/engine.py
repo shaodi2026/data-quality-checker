@@ -53,6 +53,32 @@ class QualityChecker:
             rows: list[Row] = [dict(row) for row in reader]
         return self.check(rows, source=file_path.name)
 
+    @classmethod
+    def from_dsl(cls, text: str) -> "QualityChecker":
+        """Build a checker from YAML-style DSL text (see :mod:`.dsl`)."""
+        from .dsl import load_checker
+
+        return load_checker(text)
+
+    @classmethod
+    def from_dsl_file(cls, path: str | Path, encoding: str = "utf-8") -> "QualityChecker":
+        """Build a checker from a DSL rule file."""
+        from .dsl import load_checker_file
+
+        return load_checker_file(path, encoding=encoding)
+
+    def snapshot(self, rows: Sequence[Row], source: str = "<memory>"):
+        """Full check plus a fingerprint snapshot for incremental runs."""
+        from .incremental import make_snapshot
+
+        return make_snapshot(self, rows, source=source)
+
+    def check_incremental(self, rows: Sequence[Row], previous, source: str = "<memory>"):
+        """Validate only new/changed rows against a previous snapshot."""
+        from .incremental import incremental_check
+
+        return incremental_check(self, rows, previous, source=source)
+
     def check_batch(self, paths: Sequence[str | Path]) -> BatchReport:
         return BatchReport(reports=[self.check_csv(p) for p in paths])
 

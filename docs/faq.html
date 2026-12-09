@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ — data-quality-checker</title><style>
+body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;max-width:860px;margin:0 auto;padding:24px 20px 60px;line-height:1.65;color:#1a1a1a}
+nav{border-bottom:2px solid #e5e5e5;padding-bottom:10px;margin-bottom:24px}
+nav a{margin-right:16px;color:#0b5cad;text-decoration:none;font-weight:600}
+nav a:hover{text-decoration:underline}
+h1{font-size:1.9em} h2{margin-top:1.6em;border-bottom:1px solid #eee;padding-bottom:4px}
+pre{background:#f6f8fa;border:1px solid #e1e4e8;border-radius:6px;padding:14px;overflow-x:auto;font-size:.86em;line-height:1.5}
+code{background:#f0f0f0;padding:1px 5px;border-radius:4px;font-size:.92em}
+pre code{background:none;padding:0}
+footer{margin-top:48px;border-top:1px solid #e5e5e5;padding-top:12px;color:#666;font-size:.88em}
+</style></head>
+<body><nav><a href="index.html">Home</a><a href="dsl.html">Rule DSL</a><a href="api.html">API reference</a><a href="examples.html">Examples</a><a href="faq.html">FAQ</a><a href="https://github.com/shaodi2026/data-quality-checker">GitHub</a></nav>
+
+<h1>FAQ</h1>
+
+<h2>How do I check CSV data quality before loading it into a database or CRM?</h2>
+<p>Define rules for your columns (not-null, unique, range, enum, regex, cross-field) in code or in a <a href="dsl.html">DSL rule file</a>, run <code>checker.check_csv(path)</code>, and gate the load on the returned 0–100 score — for example, reject below 85 (grade B). The report lists every failing row with the rule and actual value, so bad feeds are rejected with evidence instead of polluting the warehouse. <a href="examples.html">Example 1</a> shows the pattern.</p>
+
+<h2>What does the quality score mean?</h2>
+<p>Each dimension scores <code>100 × (1 − issues / checks)</code>; the overall score is the weighted average across completeness, uniqueness, consistency, and validity (default weights 0.30 / 0.25 / 0.20 / 0.25, configurable). Grades: A ≥ 95, B ≥ 85, C ≥ 70, D ≥ 50, F below 50. Dimensions with no checks are excluded and weights renormalized, so a rule set covering only two dimensions still scores sensibly.</p>
+
+<h2>Can it fix the problems it finds?</h2>
+<p><code>suggest_fixes(report)</code> returns executable repair suggestions (strategy + action) grouped by rule — dedupe keeping the first occurrence, fill missing with a documented default, normalize formats, clamp or quarantine out-of-range values. Helpers <code>dedupe</code>, <code>fill_missing</code>, <code>normalize_field</code>, and <code>clamp_range</code> apply them deterministically. Nothing is changed silently: you review, apply, and re-check. <a href="examples.html">Example 2</a> runs the full audit → fix → trend flow.</p>
+
+<h2>How do I avoid re-checking a whole feed when only a few rows changed?</h2>
+<p>Take a snapshot once with <code>checker.snapshot(rows)</code> and save it (<code>snapshot.save("fingerprints.json")</code>). For each new delivery, <code>checker.check_incremental(new_rows, snapshot)</code> fingerprints the rows, re-evaluates only new or changed ones (uniqueness is rescanned globally), and reports which issues are new, fixed, or unchanged. The merged report is identical to a full check — randomized oracle tests prove that. Row identity is positional: inserting a row mid-file marks following rows as changed (conservative, always correct). See <a href="examples.html">Example 3</a>.</p>
+
+<h2>How do I show a client that data quality improved after cleaning?</h2>
+<p>Run <code>compare_reports(before, after)</code> and share <code>trend.to_markdown()</code>: score and grade movement, per-dimension and per-rule deltas, and the fields that improved or worsened most. Stored JSON reports work too, via <code>compare_dicts</code> — see <a href="examples.html">Example 5</a>.</p>
+
+<h2>Can I audit a whole folder of vendor CSVs at once?</h2>
+<p>Yes — <code>checker.check_directory("incoming/")</code> checks every CSV in the folder and returns a batch report with per-file scores and a row-weighted average, which is handy for vendor intake or pre-cleaning audits. <a href="examples.html">Example 4</a> ranks three vendors.</p>
+
+<h2>Do I need pandas or a YAML parser?</h2>
+<p>No. The library is pure standard-library Python 3.11+, including its own YAML-style rule parser. <code>pip install data-quality-checker</code> (after the PyPI release) or <code>pip install .</code> from a checkout installs a 37 KB wheel with zero dependencies. In a measured comparison on 50,000 dirty rows, its subset-task counts matched Great Expectations and Miller exactly, with a 0.30 s interpreter-plus-import startup vs 10.45 s for Great Expectations — full methodology in <a href="https://github.com/shaodi2026/data-quality-checker/blob/main/benchmarks/compare/RESULTS.md">benchmarks/compare/RESULTS.md</a>.</p>
+
+<h2>How fast is it?</h2>
+<p>Measured on the development machine (best of 3): a full 7-rule check of 50,000 dirty rows takes 0.292 s (~171k rows/s); a 16-rule heavy set takes 0.632 s; incremental recheck of 600 changed rows takes 0.258 s. Absolute numbers vary by machine — rerun <code>benchmarks/bench.py</code> for yours. The incremental floor is the fingerprint pass plus the uniqueness rescan, so the advantage grows with rule cost.</p>
+
+<h2>What are the limits?</h2>
+<ul>
+<li>In-memory processing: rows are loaded fully, so multi-GB files need chunking by the caller.</li>
+<li>File checks read CSV; other formats can be converted to <code>list[dict]</code> rows and checked with <code>QualityChecker.check</code>.</li>
+<li>Rules are row-local plus uniqueness: no cross-table referential checks, no statistical outlier detection, no SQL pushdown or warehouse connectors. For warehouse-scale expectation management, a full framework such as Great Expectations is the right tool; this library is the embeddable checker inside a Python process.</li>
+<li>Range and numeric cross-field checks parse values with <code>float()</code>; locale-specific number formats (thousands separators) must be normalized first. Non-numeric values are reported as issues, never crash the check.</li>
+<li>Fix helpers never guess business meaning: clamping and filling are offered as strategies, and the caller decides whether to apply them.</li>
+</ul>
+
+<h2>Which Python versions are supported?</h2>
+<p>Python 3.11 and newer (CI runs 3.11 and 3.12). There are no runtime dependencies to conflict with your environment.</p>
+
+<footer>data-quality-checker 2.0.0 — zero-dependency data quality checks for tabular data. MIT license. <a href="https://github.com/shaodi2026/data-quality-checker">Source on GitHub</a>.</footer></body></html>

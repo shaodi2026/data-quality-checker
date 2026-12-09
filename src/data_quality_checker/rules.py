@@ -19,7 +19,9 @@ DIMENSIONS = ("completeness", "uniqueness", "consistency", "validity")
 
 def is_missing(value: object) -> bool:
     """A value is missing when it is None or a blank string."""
-    return value is None or (isinstance(value, str) and value.strip() == "")
+    if value is None or value == "":
+        return True
+    return type(value) is str and value.strip() == ""
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,19 @@ class Rule:
     def evaluate(self, rows: Sequence[Row]) -> RuleResult:  # pragma: no cover
         raise RuntimeError("Rule subclasses must implement evaluate()")
 
+    def row_checks(self, row: Row) -> int:
+        """Checks this rule performs on a single row (0 or 1 here).
+
+        Used by incremental validation to account for check counts
+        without re-evaluating unchanged rows. The default falls back to
+        a one-row evaluation; built-in rules override with O(1) tests.
+        """
+        return self.evaluate([row]).checks
+
+    def checks_column(self, rows: Sequence[Row]) -> list[int]:
+        """Per-row check counts for many rows (bulk form of row_checks)."""
+        return [self.row_checks(row) for row in rows]
+
 
 class NotNullRule(Rule):
     """Completeness: field must be present and non-blank on every row."""
@@ -63,6 +78,12 @@ class NotNullRule(Rule):
     def __init__(self, field: str, rule_id: str | None = None) -> None:
         super().__init__(rule_id or f"not_null:{field}")
         self.field = field
+
+    def row_checks(self, row: Row) -> int:
+        return 1
+
+    def checks_column(self, rows: Sequence[Row]) -> list[int]:
+        return [1] * len(rows)
 
     def evaluate(self, rows: Sequence[Row]) -> RuleResult:
         issues: list[Issue] = []
@@ -89,21 +110,66 @@ class UniqueRule(Rule):
         self.fields = (fields,) if isinstance(fields, str) else tuple(fields)
         super().__init__(rule_id or f"unique:{'+'.join(self.fields)}")
 
+    def row_checks(self, row: Row) -> int:
+        return 0 if all(is_missing(row.get(f)) for f in self.fields) else 1
+
+    def checks_column(self, rows: Sequence[Row]) -> list[int]:
+        fields = self.fields
+        missing = is_missing
+        return [
+            0 if all(missing(row.get(f)) for f in fields) else 1 for row in rows
+        ]
+
     def evaluate(self, rows: Sequence[Row]) -> RuleResult:
-        seen: dict[tuple[object, ...], int] = {}
         issues: list[Issue] = []
         checks = 0
         label = "+".join(self.fields)
+        fields = self.fields
+        missing = is_missing
+        if len(fields) == 1:
+            field = fields[0]
+            seen_single: dict[object, int] = {}
+            for index, row in enumerate(rows, start=1):
+                value = row.get(field)
+                if missing(value):
+                    continue
+                checks += 1
+                first_seen = seen_single.get(value)
+                if first_seen is not None:
+                    issues.append(
+                        Issue(index, label, self.rule_id, self.dimension, value,
+                              f"duplicate key {(value,)!r}, first seen at row {first_seen}")
+                    )
+                else:
+                    seen_single[value] = index
+            return RuleResult(issues, checks)
+        seen: dict[tuple[object, ...], int] = {}
+        if len(fields) == 2:
+            first_field, second_field = fields
+            for index, row in enumerate(rows, start=1):
+                key = (row.get(first_field), row.get(second_field))
+                if missing(key[0]) and missing(key[1]):
+                    continue
+                checks += 1
+                first_seen = seen.get(key)
+                if first_seen is not None:
+                    issues.append(
+                        Issue(index, label, self.rule_id, self.dimension, key,
+                              f"duplicate key {key!r}, first seen at row {first_seen}")
+                    )
+                else:
+                    seen[key] = index
+            return RuleResult(issues, checks)
         for index, row in enumerate(rows, start=1):
-            key = tuple(row.get(f) for f in self.fields)
-            if all(is_missing(v) for v in key):
+            key = tuple(row.get(f) for f in fields)
+            if all(missing(v) for v in key):
                 continue
             checks += 1
-            if key in seen:
-                actual = key[0] if len(key) == 1 else key
+            first_seen = seen.get(key)
+            if first_seen is not None:
                 issues.append(
-                    Issue(index, label, self.rule_id, self.dimension, actual,
-                          f"duplicate key {key!r}, first seen at row {seen[key]}")
+                    Issue(index, label, self.rule_id, self.dimension, key,
+                          f"duplicate key {key!r}, first seen at row {first_seen}")
                 )
             else:
                 seen[key] = index
@@ -126,6 +192,14 @@ class RangeRule(Rule):
         self.field = field
         self.minimum = minimum
         self.maximum = maximum
+
+    def row_checks(self, row: Row) -> int:
+        return 0 if is_missing(row.get(self.field)) else 1
+
+    def checks_column(self, rows: Sequence[Row]) -> list[int]:
+        field = self.field
+        missing = is_missing
+        return [0 if missing(row.get(field)) else 1 for row in rows]
 
     def evaluate(self, rows: Sequence[Row]) -> RuleResult:
         issues: list[Issue] = []
@@ -167,6 +241,14 @@ class EnumRule(Rule):
         self.allowed = tuple(allowed)
         self._allowed_set = set(self.allowed)
 
+    def row_checks(self, row: Row) -> int:
+        return 0 if is_missing(row.get(self.field)) else 1
+
+    def checks_column(self, rows: Sequence[Row]) -> list[int]:
+        field = self.field
+        missing = is_missing
+        return [0 if missing(row.get(field)) else 1 for row in rows]
+
     def evaluate(self, rows: Sequence[Row]) -> RuleResult:
         issues: list[Issue] = []
         checks = 0
@@ -193,6 +275,14 @@ class RegexRule(Rule):
         self.field = field
         self.pattern = pattern
         self._compiled = re.compile(pattern)
+
+    def row_checks(self, row: Row) -> int:
+        return 0 if is_missing(row.get(self.field)) else 1
+
+    def checks_column(self, rows: Sequence[Row]) -> list[int]:
+        field = self.field
+        missing = is_missing
+        return [0 if missing(row.get(field)) else 1 for row in rows]
 
     def evaluate(self, rows: Sequence[Row]) -> RuleResult:
         issues: list[Issue] = []
@@ -234,6 +324,14 @@ class FormatRule(Rule):
         self.normalizer = normalizer
         self.description = description
 
+    def row_checks(self, row: Row) -> int:
+        return 0 if is_missing(row.get(self.field)) else 1
+
+    def checks_column(self, rows: Sequence[Row]) -> list[int]:
+        field = self.field
+        missing = is_missing
+        return [0 if missing(row.get(field)) else 1 for row in rows]
+
     def evaluate(self, rows: Sequence[Row]) -> RuleResult:
         issues: list[Issue] = []
         checks = 0
@@ -274,6 +372,16 @@ class CrossFieldRule(Rule):
         self.predicate = predicate
         self.message = message
 
+    def row_checks(self, row: Row) -> int:
+        return 0 if any(is_missing(row.get(f)) for f in self.fields) else 1
+
+    def checks_column(self, rows: Sequence[Row]) -> list[int]:
+        fields = self.fields
+        missing = is_missing
+        return [
+            0 if any(missing(row.get(f)) for f in fields) else 1 for row in rows
+        ]
+
     def evaluate(self, rows: Sequence[Row]) -> RuleResult:
         issues: list[Issue] = []
         checks = 0
@@ -290,12 +398,29 @@ class CrossFieldRule(Rule):
         return RuleResult(issues, checks)
 
 
+def _numeric_pair(row: Row, left: str, right: str) -> tuple[float, float] | None:
+    try:
+        return float(str(row[left]).strip()), float(str(row[right]).strip())
+    except (TypeError, ValueError):
+        return None
+
+
 def numeric_le(left: str, right: str, rule_id: str | None = None) -> CrossFieldRule:
-    """Cross-field rule: float(left) <= float(right)."""
+    """Cross-field rule: float(left) <= float(right).
+
+    Non-numeric values count as inconsistent (an issue is reported)
+    instead of raising, so dirty data is flagged rather than crashing
+    the check.
+    """
+
+    def predicate(row: Row) -> bool:
+        pair = _numeric_pair(row, left, right)
+        return pair is not None and pair[0] <= pair[1]
+
     return CrossFieldRule(
         rule_id or f"le:{left}<={right}",
         (left, right),
-        lambda row: float(str(row[left])) <= float(str(row[right])),
+        predicate,
         f"{left} must be <= {right}",
     )
 
@@ -308,6 +433,13 @@ def implies_not_null(when_field: str, when_value: object, then_field: str) -> Cr
     """
 
     class _Implies(CrossFieldRule):
+        def row_checks(self, row: Row) -> int:
+            return 0 if is_missing(row.get(when_field)) else 1
+
+        def checks_column(self, rows: Sequence[Row]) -> list[int]:
+            missing = is_missing
+            return [0 if missing(row.get(when_field)) else 1 for row in rows]
+
         def evaluate(self, rows: Sequence[Row]) -> RuleResult:
             issues: list[Issue] = []
             checks = 0
