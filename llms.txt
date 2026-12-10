@@ -60,4 +60,4 @@ print(trend.to_markdown())
 
 ## Custom service
 
-- [Data Cleaning — Excel/CSV to analysis-ready files](https://www.fiverr.com/dishaodev/clean-your-messy-excel-or-csv-data-and-return-a-tidy-analysis-ready-file): from $30 on Fiverr — adaptation to your files/rules, or done-for-you delivery.
+- [Data Cleaning — Excel/CSV to analysis-ready files](https://contra.com/dishaodev/work): from $30 on Contra — adaptation to your files/rules, or done-for-you delivery.

@@ -449,4 +449,4 @@ No. The library is pure standard-library Python 3.11+, including its own YAML-st
 
 ---
 
-*Need this adapted to your files and rules, or done for you? Custom service: [Data Cleaning — Excel/CSV to analysis-ready files](https://www.fiverr.com/dishaodev/clean-your-messy-excel-or-csv-data-and-return-a-tidy-analysis-ready-file) (from $30). Related open-source tools: [mcp-csv-cleaner](https://github.com/shaodi2026/mcp-csv-cleaner), [spreadsheet-automation-pro](https://github.com/shaodi2026/spreadsheet-automation-pro), [invoice-automation-kit](https://github.com/shaodi2026/invoice-automation-kit).*
+*Need this adapted to your files and rules, or done for you? Custom service: [Data Cleaning — Excel/CSV to analysis-ready files](https://contra.com/dishaodev/work) (from $30). Related open-source tools: [mcp-csv-cleaner](https://github.com/shaodi2026/mcp-csv-cleaner), [spreadsheet-automation-pro](https://github.com/shaodi2026/spreadsheet-automation-pro), [invoice-automation-kit](https://github.com/shaodi2026/invoice-automation-kit).*
